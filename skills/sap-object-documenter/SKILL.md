@@ -18,6 +18,7 @@ This skill complements [explain-abap-code](../explain-abap-code/SKILL.md) which 
 | Style classification | Yes | Free signal — just ask SAPLint |
 | Per-object section length | ~30–60 lines Markdown | Enough to be useful, not so long it's unread |
 | Output format | Markdown file(s) | Portable, fits any wiki |
+| Control-flow diagram | PROG and FUGR only: one Mermaid event-flow + call-tree diagram, ≤25 nodes | Shows how a report runs at a glance; branch-level charts are per-object work for explain-abap-code |
 
 ## Input
 
@@ -98,6 +99,27 @@ Classify as:
 
 If SAPLint fails or object isn't lintable (e.g., CDS view, table), skip this section.
 
+## Step 3b: Control-Flow Diagram (PROG and FUGR only)
+
+Skip this step if the user said "no diagrams" or the system is BTP (no PROG/FUGR there).
+
+Read the object with its includes — `SAPRead(type="PROG"|"FUGR", name="<name>", expand_includes=true)`
+— and draw **one** Mermaid `flowchart TD` per object:
+
+- **PROG**: the event blocks it has, in runtime order (`INITIALIZATION` → `AT SELECTION-SCREEN` →
+  `START-OF-SELECTION` → `END-OF-SELECTION` → list events), each followed by the `PERFORM`,
+  `CALL FUNCTION` and method calls it makes, two levels deep at most.
+- **FUGR**: one node per function module, with the routines and other function modules it calls.
+
+Follow the rules of [explain-abap-code](../explain-abap-code/SKILL.md) → Control Flow: every node
+cites `include:line`, labels are quoted with `#quot;`/`#lt;`/`#gt;` escapes, IDs are `n1`, `n2`, …,
+dynamic calls (`PERFORM (lv_form)`, `CALL FUNCTION lv_fm`) are dashed edges to a `dynamic:` node and
+never resolved by guessing, and nothing is drawn that the source does not contain. Keep it to 25
+nodes: show only the top-level `IF`/`CASE` decisions of the event blocks, and collapse everything
+else into call nodes. If `expand_includes` reports omitted includes, write "partial" under the
+diagram and name them. Branch-by-branch charts of single routines belong to explain-abap-code: list
+the most branched routines under **Notes** as candidates instead.
+
 ## Step 4: (Optional) Business-Context Lookup via mcp-sap-docs
 
 For objects whose name or structure references an SAP app component (FI, SD, MM, etc.), enrich with component context:
@@ -114,7 +136,7 @@ Skip this step if the object name gives no hint.
 
 ### 5a. One-file structure (≤30 objects)
 
-```markdown
+````markdown
 # <Package or group name> — Custom Code Documentation
 
 _Generated <date> via sap-object-documenter skill on system <SID>._
@@ -152,8 +174,25 @@ _Generated <date> via sap-object-documenter skill on system <SID>._
 ---
 
 ### ZR_OLD_POSTING
-...
+
+- **Type:** PROG
+- **Style:** Classic (FORM routines, SELECT * in loops)
+- **Purpose:** Nightly batch for legacy FI posting.
+
+**Control flow** (from Step 3b)
+
+```mermaid
+flowchart TD
+  n1["START-OF-SELECTION · ZR_OLD_POSTING:20"] --> n2["PERFORM read_items · ZR_OLD_POSTING_F01:4"]
+  n2 --> n3{"p_test = abap_true? · ZR_OLD_POSTING:24"}
+  n3 -- "yes" --> n4["PERFORM simulate · ZR_OLD_POSTING_F01:60"]
+  n3 -- "no" --> n5["PERFORM post · ZR_OLD_POSTING_F01:95"]
+  n5 --> n6["CALL FUNCTION 'BAPI_ACC_DOCUMENT_POST' · ZR_OLD_POSTING_F01:112"]
 ```
+
+**Notes**
+- Most branched routine: `post` (14 decision points) — candidate for an explain-abap-code branch diagram.
+````
 
 ### 5b. One-file-per-object structure (>30 objects)
 
@@ -213,6 +252,7 @@ Longest objects (may need deeper docs):
 - **No English translation of business logic** — the "Purpose" line is derived from naming, class header comments, and test-class names. If those are missing, it says so.
 - **Not a substitute for good code comments** — the output is only as good as the source naming.
 - **No cross-object consolidation** — each object is documented independently. Package-level architecture description is out of scope.
+- **No branch-level flowcharts** — the per-object diagram shows event flow and calls only; chart a single routine's `IF`/`CASE` branches with [explain-abap-code](../explain-abap-code/SKILL.md). Dynpro screen flow is not available over ADT.
 
 ### When to Use This Skill
 
